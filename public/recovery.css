@@ -1,0 +1,15 @@
+:root { color-scheme: dark; font: 16px/1.55 system-ui, sans-serif; background: #091619; color: #e7f3ed; }
+* { box-sizing: border-box; }
+body { margin: 0; background: radial-gradient(ellipse at 60% 0%, #163831, transparent 55%); }
+main { max-width: 660px; margin: 0 auto; padding: 48px 22px; }
+a { color: #7cddb7; }
+h1 { margin: 25px 0 8px; font-size: clamp(32px, 8vw, 58px); line-height: 1; letter-spacing: -.04em; }
+h2 { margin: 0; font-size: 22px; }
+p { color: #afc5bc; }
+section { margin-top: 24px; padding: 20px; border: 1px solid #34554d; background: #0c1e21; }
+pre { overflow: auto; font: 12px/1.5 ui-monospace, monospace; background: #091416; color: #e5ccb2; padding: 13px; }
+button { padding: 9px 14px; border: 1px solid #bda573; background: #d3ae70; color: #17160e; font: inherit; font-weight: 650; cursor: pointer; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+form { display: grid; justify-items: start; gap: 10px; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #8eebc2; outline-offset: 3px; }
+#message { min-height: 1.5em; color: #ffe0a7; }

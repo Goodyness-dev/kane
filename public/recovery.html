@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#091619">
+  <title>Recovery Station · The City Unmoors</title>
+  <link rel="stylesheet" href="./recovery.css">
+  <script type="module" src="./recovery.js"></script>
+</head>
+<body>
+  <main>
+    <a href="./">← The City Unmoors</a>
+    <h1>Softlock Recovery</h1>
+    <p>Send a stranded shift to Kane from your terminal. Import the verified recovery when the check passes.</p>
+    <section aria-labelledby="export-heading">
+      <h2 id="export-heading">Export your shift</h2>
+      <p>Get stuck in the game and return here in the same browser. This exports the last saved action from your original slot.</p>
+      <button id="export-save" type="button">Download checkpoint</button>
+      <pre><code>npm run softlock -- report --game city-unmoors --save city-unmoors-checkpoint.json --wait</code></pre>
+    </section>
+    <section aria-labelledby="resume-heading">
+      <h2 id="resume-heading">Resume after Kane approval</h2>
+      <p id="ticket-help">Use the job ID from the terminal to create a recovery link or ticket.</p>
+      <pre><code>npm run softlock -- resume &lt;job-id&gt;</code></pre>
+      <form id="import-recovery">
+        <label for="ticket">Recovery ticket (.json)</label>
+        <input id="ticket" type="file" accept=".json,application/json" required>
+        <label id="replace-option" hidden><input id="replace" type="checkbox"> Replace the previous recovered slot</label>
+        <button type="submit">Verify ticket and resume</button>
+      </form>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>
