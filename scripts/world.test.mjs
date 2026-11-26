@@ -14,9 +14,36 @@ import { jobJournal } from "./job-journal.mjs";
 import { archivePlan } from "./archive-evidence.mjs";
 import { randomUUID } from "node:crypto";
 import { buildRecoveredSave } from "./recovery-ticket.mjs";
+import { freshLedger, loadLedger, orders, updateLedger } from "../src/tide-ledger.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+
+test("tides let the player investigate in any order and carry one shipment", () => {
+  let ledger=freshLedger();
+  assert.deepEqual(orders(ledger),["ice","shade"]);
+  assert.equal(updateLedger(ledger,{type:"choose",id:"shade",stop:"promenade"}),null);
+  ledger=updateLedger(ledger,{type:"hear",id:"shade",stop:"promenade"});
+  ledger=updateLedger(ledger,{type:"hear",id:"ice",stop:"market"});
+  ledger=updateLedger(ledger,{type:"choose",id:"shade",stop:"promenade"});
+  assert.equal(updateLedger(ledger,{type:"choose",id:"ice",stop:"market"}),null);
+  assert.equal(updateLedger(ledger,{type:"collect",id:"shade",stop:"promenade"}),null);
+  ledger=updateLedger(ledger,{type:"collect",id:"shade",stop:"market"});
+  assert.deepEqual(loadLedger({getItem:()=>JSON.stringify(ledger)}),ledger);
+  ledger=updateLedger(ledger,{type:"deliver",id:"shade",stop:"promenade"});
+  assert.equal(updateLedger(ledger,{type:"deliver",id:"shade",stop:"promenade"}),null);
+  ledger=updateLedger(ledger,{type:"close"});
+  assert.equal(ledger.tide,2);
+  assert.equal(ledger.history[0].delivered,"shade");
+  assert.equal(orders(ledger)[0],"ice");
+});
+
+test("dispatch can release a stalled village shipment and move on",()=>{
+  const ledger=updateLedger(freshLedger(),{type:"release"});
+  assert.equal(ledger.tide,2);
+  assert.equal(ledger.history[0].delivered,null);
+  assert.equal(ledger.stage,"open");
+});
 
 const initial = {
   holder: "player", cell: "charged", gangway: "open", skiff: "away",

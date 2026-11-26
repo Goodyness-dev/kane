@@ -10,6 +10,7 @@ const landmarks = {
   "Cargo lift": [10, 0],
   "Signal tower radio desk": [19, -7],
   "Village promenade": [6.2, 12.15],
+  "Dispatch Landing": [-3, 7],
 } satisfies Record<string, Point>;
 
 export const destinations = Object.keys(landmarks) as (keyof typeof landmarks)[];

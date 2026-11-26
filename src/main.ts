@@ -9,6 +9,7 @@ import { harborFloor, towerCore, towerStair, towerWall } from "./tower-geometry"
 import { createHarborCrew } from "./harbor-crew";
 import { createVillage, signboard, tiledSurface } from "./village";
 import { attachAvatar } from "./avatar";
+import { contracts, freshLedger, loadLedger, orders, stops, updateLedger, type Stop } from "./tide-ledger";
 
 type Interaction = { id: string; label: string; position: THREE.Vector3; radius: number; action: () => void; visible?: () => boolean };
 
@@ -27,7 +28,9 @@ root.innerHTML = `
           <output id="frame-rate" hidden></output>
         </details>
       </header>
-      <section class="status" aria-live="polite"><div class="eyebrow">Delivery order</div><div class="objective" id="objective"></div><div class="inventory" id="inventory"></div></section>
+      <section class="status"><div aria-live="polite"><div class="eyebrow">Delivery order</div><div class="objective" id="objective"></div><div class="inventory" id="inventory"></div></div>
+        <details class="tide-ledger" id="tideLedger" hidden><summary id="tideTitle"></summary><div class="tide-body" id="tideBody" aria-live="polite"></div></details>
+      </section>
       <div class="caption" id="caption"></div>
       <div class="bottom"><div class="controls"><b>↑ ↓ ← →</b> move · <b>SHIFT</b> run · <b>RIGHT DRAG</b> look<br><b>E</b> interact · <b>R</b> Kane radio</div><div class="interact" id="interact"></div><div class="location"><strong id="location"></strong><span id="routeState"></span></div></div>
     </div>
@@ -291,6 +294,12 @@ const replay = (localPreview||candidatePreview) && replayParams.has("replay");
 const phase = replayParams.get("rehearsal");
 const rehearsal = candidatePreview && replay && (phase==="recovery"||phase==="restriction");
 const rehearsalSlot = "city-unmoors-rehearsal";
+const ledgerPanel=document.querySelector<HTMLDetailsElement>("#tideLedger")!;
+const ledgerTitle=document.querySelector<HTMLElement>("#tideTitle")!;
+const ledgerBody=document.querySelector<HTMLDivElement>("#tideBody")!;
+const ledgerEnabled=!replay&&!candidatePreview;
+let ledger=ledgerEnabled?loadLedger({getItem:key=>localStorage.getItem(key)}):freshLedger();
+ledgerPanel.hidden=!ledgerEnabled;
 const navigation = document.createElement("nav");
 navigation.className="harbor-walk";
 navigation.setAttribute("aria-label","Walk to a harbor landmark");
@@ -465,6 +474,95 @@ const interactions:Interaction[]=[
   harborAction("watchkeeper","Present matching receipt to night watchkeeper",3,-9,"The seal number matches. The watchkeeper slides recording 06 through the night hatch."),
 ];
 
+const dispatchLedger=new THREE.Vector3(-3,.2,7);
+const villageCargo=box("village cargo",[.25,.26,.31],[-.32,.94,.11],wetWood,courier);
+villageCargo.visible=false;
+const ledgerStops=Object.keys(stops) as Stop[];
+const ledgerPositions=new Map(ledgerStops.map(stop=>{
+  const {x,z}=stops[stop];
+  return [stop,new THREE.Vector3(x,harborFloor(x,z),z)] as const;
+}));
+const ledgerMarkers=new Map(ledgerStops.map(stop=>{
+  const {x,z}=stops[stop];
+  const marker=new THREE.Mesh(new THREE.OctahedronGeometry(.12),new THREE.MeshBasicMaterial({color:0xe9b46a}));
+  marker.position.set(x,harborFloor(x,z)+2.2,z);
+  marker.visible=false;
+  (stop==="market"?market:world).add(marker);
+  return [stop,marker] as const;
+}));
+
+function refreshLedger(){
+  if(!ledgerEnabled)return;
+  ledgerTitle.textContent=`Harbor ledger · Tide ${ledger.tide}`;
+  const selected=ledger.selected&&contracts[ledger.selected];
+  const cards=orders(ledger).map(id=>{
+    const contract=contracts[id];
+    const card=document.createElement("article");
+    const title=document.createElement("strong");
+    const detail=document.createElement("p");
+    title.textContent=ledger.seen.includes(id)?contract.title:`Request at ${stops[contract.to].name}`;
+    detail.textContent=ledger.seen.includes(id)?contract.lead:"Ask in person to find out what is needed.";
+    card.append(title,detail);
+    return card;
+  });
+  const instruction=document.createElement("p");
+  instruction.textContent=ledger.stage==="open"?"The launch has room for one village shipment per tide. Hear both requests or take the first one you find."
+    :ledger.stage==="collect"&&selected?`Collect the cargo at ${stops[selected.from].name}.`
+    :ledger.stage==="carry"&&selected?`Deliver the cargo to ${stops[selected.to].name}.`
+    :"Return to Dispatch Landing to close the tide and open the next one.";
+  ledgerBody.replaceChildren(instruction,...(ledger.stage==="open"?cards:[]));
+  const previous=ledger.history.at(-1);
+  if(previous){
+    const result=document.createElement("p");
+    result.className="tide-result";
+    result.textContent=`Tide ${previous.tide} · ${previous.outcome}`;
+    ledgerBody.append(result);
+  }
+  villageCargo.visible=state.scenario==="clean"&&ledger.stage==="carry";
+  for(const [stop,marker] of ledgerMarkers){
+    marker.visible=state.scenario==="clean"&&(ledger.stage==="open"?orders(ledger).some(id=>contracts[id].to===stop)
+      :ledger.stage==="collect"?selected&&selected.from===stop||false
+      :ledger.stage==="carry"?selected&&selected.to===stop||false:false);
+    marker.material.color.setHex(ledger.stage==="open"?0xe9b46a:0xa6e9a1);
+  }
+}
+
+function ledgerActions():Interaction[]{
+  const actions:Interaction[]=[];
+  if(!ledgerEnabled||state.scenario!=="clean")return actions;
+  const add=(id:string,label:string,position:THREE.Vector3,event:Parameters<typeof updateLedger>[1],caption:string)=>{
+    actions.push({id,label,position,radius:2.65,action:()=>{
+      if(player.position.distanceTo(position)>=2.65)return;
+      const next=updateLedger(ledger,event);
+      if(!next)return;
+      ledger=next;
+      try{localStorage.setItem("city-unmoors-tide-ledger",JSON.stringify(ledger));}
+      catch{toast("The tide ledger is available in this session only.");}
+      ledgerPanel.open=true;
+      refreshLedger();
+      showCaption(caption);
+    }});
+  };
+  for(const id of orders(ledger)){
+    const contract=contracts[id];
+    const stop=ledger.stage==="collect"?contract.from:contract.to;
+    const position=ledgerPositions.get(stop)!;
+    const site=stops[stop];
+    position.x=site.x+(stop==="market"?market.position.x:0);
+    if(ledger.stage==="open"){
+      if(ledger.seen.includes(id))add(id,`Reserve cargo space: ${contract.title}`,position,{type:"choose",id,stop},"Cargo space reserved for this tide.");
+      else add(id,`Ask about ${contract.title.toLowerCase()}`,position,{type:"hear",id,stop},contract.lead);
+    }else if(ledger.selected===id&&ledger.stage==="collect"){
+      add(id,`Collect cargo: ${contract.title}`,position,{type:"collect",id,stop},"Cargo collected. Head to the recipient.");
+    }else if(ledger.selected===id&&ledger.stage==="carry"){
+      add(id,`Deliver cargo: ${contract.title}`,position,{type:"deliver",id,stop},contract.outcome);
+    }
+  }
+  if(ledger.stage==="delivered")add("close-tide","Close tide and open the next",dispatchLedger,{type:"close"},"The next tide is open. Check the harbor ledger.");
+  else if(ledgerPanel.open||ledger.stage!=="open")add("release-tide","Release this tide’s cargo space",dispatchLedger,{type:"release"},"The launch departed. The next tide is open.");
+  return actions;
+}
+
 function locationName(){const x=player.position.x,z=player.position.z;if(x<-13)return "Ferry Market";if(x>15)return "Signal Tower";if(z>11)return "Village Promenade";if(z<-3)return "Bonded Freight Quay";return "Dispatch Landing";}
 function renderUI(){
   el.objective.textContent=state.broadcast?"Shift complete. The outer barges have their safe channel.":"Deliver pilot recording 06 to the signal tower.";
@@ -485,10 +583,12 @@ function renderUI(){
     }catch{/* Browser storage can be disabled. */}
   }
   renderRadio();
+  ledgerPanel.hidden=!ledgerEnabled||state.scenario!=="clean";
+  refreshLedger();
 }
 let visibleActions = "";
 function renderActions(){
-  const buttons=interactions
+  const buttons=[...interactions,...ledgerActions()]
     .filter(it=>player.position.distanceTo(it.position)<it.radius&&(!it.visible||it.visible()))
     .sort((a,b)=>player.position.distanceToSquared(a.position)-player.position.distanceToSquared(b.position));
   nearest=buttons[0]??null;
@@ -759,6 +859,7 @@ addEventListener("keydown",event=>{
   if(event.code==="ShiftLeft"||event.code==="ShiftRight")keys.add(event.code);
   if(event.repeat)return;
   if(event.code==="KeyE"&&!radioOpen)nearest?.action();
+  if(event.code==="KeyL"&&!radioOpen&&!ledgerPanel.hidden)ledgerPanel.open=!ledgerPanel.open;
   if(event.code==="KeyR"){
     if(radioOpen)closeRadio();
     else openRadio();
